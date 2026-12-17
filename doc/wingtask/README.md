@@ -15,11 +15,17 @@ more integrated way.
 
 ## Future updating
 
-1. Checkout the develop branch and pull the latest changes from the original Taskwarrior repository (`upstream`) to ensure it is up to date with the latest version of Taskwarrior. ```git checkout develop && git pull upstream develop```
-2. Checkout the wingtask-v3.4.2 branch and rebase the develop branch into it to bring in the latest changes from the original Taskwarrior repository. ```git checkout wingtask-v3.4.2 && git rebase develop```
-3. Conflicts should not happen because Taskwarrior is open to extension and closed to modification, conflicts would be a bad sign that the original Taskwarrior code was modified instead of extended, but if any conflicts do arise they should be resolved by carefully reviewing the changes and ensuring that the extended behavior for WingTask is preserved while incorporating the latest changes from the original Taskwarrior repository.
-4. Check what new version tag of Taskwarrior we want to update to, and make note of the commit hash for that tag.
-5. ```bash git checkout -b wingtask-vX.Y.Z <commit-hash>``` to create a new branch for the new version of Taskwarrior, using the commit hash for the new version as the base.
+The wingtask-v3.6.0 branch was made this way, from wingtask-v3.4.2:
+
+1. Fetch the upstream tags: `git fetch upstream --tags`.
+2. Create the new branch from the release tag:
+   `git checkout -b wingtask-vX.Y.Z vX.Y.Z`
+3. Cherry-pick the fork commits from the previous WingTask branch, which
+   are the commits on it after its upstream base:
+   `git cherry-pick <first-fork-commit>^..wingtask-vA.B.C`
+4. Resolve any conflicts so that parse stays read-only (it must never
+   write a task) and the WingTask behavior is preserved.
+5. Build, run `test/parse.test.py`, and update this README.
 6. Apply any new extensions if needed.
 
 ## WingTask Integration
@@ -28,7 +34,7 @@ This needs to be done in the Dockerfile for production, and in Dockerfile.dev fo
 
 ```bash
 RUN cd /tmp && \
-    git clone --depth 1 --branch wingtask-v3.4.2 https://github.com/timcase/taskwarrior.git && \
+    git clone --depth 1 --branch wingtask-v3.6.0 https://github.com/timcase/taskwarrior.git && \
     cd taskwarrior && \
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && \
     cmake --build build && \
@@ -38,8 +44,16 @@ RUN cd /tmp && \
 
 ```
 
+Taskwarrior 3.6.0 needs Rust 1.94.1 or newer to build.
+
 ## Changelog
 
 2025-12-16 Added a new read-only parse command that allows parsing a task without modifying it, this allows
            WingTask users to use taskwarrior syntax for creating tasks.
-           Commits: 2c8231db2, c714e6dd1
+           Commits on wingtask-v3.6.0: ca2206488, b7db8d04c, 950d86118
+2026-12-16 Rebased onto Taskwarrior 3.6.0 as wingtask-v3.6.0. parse now
+           returns iter and iter_type as typed, with status "iterative"
+           when iter is set. It never rejects them (bad values, a missing
+           iter_type or date, or recur with iter): the caller validates
+           them on save. Other parse output is unchanged from 3.4.2.
+           Commit: 26b064f8a
