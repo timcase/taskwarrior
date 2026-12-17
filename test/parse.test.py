@@ -296,6 +296,72 @@ class TestParseCommand(TestCase):
         self.assertIn("urgency", result)
         # Note: uuid, entry, status are not present until task is saved
 
+    def test_parse_iterative_fields(self):
+        """Test that iter and iter_type pass through with iterative status"""
+        result = self.parse(
+            "Pay rent due:2026-12-20 iter:monthly iter_type:fixed"
+        )
+        self.assertString(result["description"], "Pay rent")
+        self.assertString(result["iter"], "monthly")
+        self.assertString(result["iter_type"], "fixed")
+        self.assertString(result["status"], "iterative")
+
+    def test_parse_iter_type_short_form_kept(self):
+        """Test that iter_type short forms are not expanded"""
+        result = self.parse("Bins due:friday iter:weekly iter_type:f+")
+        self.assertString(result["iter_type"], "f+")
+
+    def test_parse_natural_language_iter(self):
+        """Test that a multi-word iter given as one argument passes through"""
+        code, out, err = self.t(
+            ["parse", "x", "due:friday", "iter:every monday and friday"]
+        )
+        self.assertEqual(code, 0)
+        result = json.loads(out.strip())
+        self.assertString(result["description"], "x")
+        self.assertString(result["iter"], "every monday and friday")
+
+    def test_parse_does_not_reject_iteration_fields(self):
+        """Test that parse passes through iteration fields add would reject"""
+        cases = [
+            ("x due:friday iter:mwf iter_type:fixed", "mwf", "fixed"),
+            ("x iter:weekly", "weekly", None),
+            ("x due:friday iter:weekly iter_type:bogus", "weekly", "bogus"),
+            (
+                "x due:friday recur:weekly iter:weekly iter_type:fx",
+                "weekly",
+                "fx",
+            ),
+        ]
+        for args, iter_value, iter_type in cases:
+            result = self.parse(args)
+            self.assertString(result["description"], "x")
+            self.assertString(result["iter"], iter_value)
+            self.assertString(result["status"], "iterative")
+            if iter_type is None:
+                self.assertNotIn("iter_type", result)
+            else:
+                self.assertString(result["iter_type"], iter_type)
+
+    def test_parse_status_absent_without_iter(self):
+        """Test that non-iterative output is unchanged and has no status"""
+        result = self.parse("Buy milk due:tomorrow +errands")
+        self.assertNotIn("status", result)
+        self.assertNotIn("iter", result)
+
+    def test_parse_iterative_is_read_only(self):
+        """Test that parsing an iterative task writes nothing"""
+        self.parse("x due:friday iter:weekly iter_type:bogus")
+        code, out, err = self.t("export")
+        self.assertEqual(json.loads(out), [])
+
+    def test_add_still_rejects_bad_iter_type(self):
+        """Test that the lenient iter_type is confined to parse"""
+        code, out, err = self.t.runError(
+            "add x due:friday iter:weekly iter_type:bogus"
+        )
+        self.assertIn("does not allow a value of 'bogus'", err)
+
 
 if __name__ == "__main__":
     from simpletap import TAPTestRunner

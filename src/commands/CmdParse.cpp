@@ -28,8 +28,41 @@
 // cmake.h include header must come first
 
 #include <CmdParse.h>
+#include <ColIterType.h>
 #include <Context.h>
 #include <Task.h>
+
+#include <memory>
+
+////////////////////////////////////////////////////////////////////////////////
+// An iter_type column that accepts any non-empty value. Parse must not reject
+// iteration fields: callers validate them on save, and a parse failure would
+// lose every other attribute the user typed.
+namespace {
+class LenientIterType : public ColumnIterType {
+ public:
+  bool validate(const std::string& input) const override {
+    return !input.empty();
+  }
+};
+
+// Swaps the lenient column into the context for one scope.
+class LenientIterTypeScope {
+ public:
+  LenientIterTypeScope() : _lenient(new LenientIterType()) {
+    auto& columns = Context::getContext().columns;
+    _original = columns["iter_type"];
+    columns["iter_type"] = _lenient.get();
+  }
+  ~LenientIterTypeScope() {
+    Context::getContext().columns["iter_type"] = _original;
+  }
+
+ private:
+  std::unique_ptr<LenientIterType> _lenient;
+  Column* _original;
+};
+}  // namespace
 
 ////////////////////////////////////////////////////////////////////////////////
 CmdParse::CmdParse() {
@@ -55,8 +88,15 @@ int CmdParse::execute(std::string& output) {
   // Apply the command line modifications to the task.
   // This is identical to CmdAdd - it parses all the attributes
   // (due:, project:, tags, priority:, etc.) and populates the Task object.
-  task.modify(Task::modReplace, true);
+  {
+    LenientIterTypeScope lenient;
+    task.modify(Task::modReplace, true);
+  }
   task.applyDefaults();
+
+  // Mirror the status `task add` would derive, without Task::validate, which
+  // would also add uuid, entry and modified, and without the add-time checks.
+  if (task.get("iter") != "") task.setStatus(Task::iterative);
 
   // Output the parsed task as JSON.
   // Note: We use composeJSON(true) to get a decorated/complete JSON output
